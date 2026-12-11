@@ -39,13 +39,12 @@ The org Trivy policy blocks vulnerabilities only in tag builds. On pull requests
 
 ## Conventions
 
-- When adding or updating a third-party GitHub Action, pin it to a full commit SHA with the version as a comment (`owner/action@<sha> # vX.Y.Z`); Sonar rule `githubactions:S7637` flags tag references. The org's reusable workflows are called on `@main` in `publish_docker.yaml` and `test_docker_image.yaml`, and `sonar-project.properties` exempts them from the rule.
+- When adding or updating a third-party GitHub Action, pin it to a full commit SHA with the version as a comment (`owner/action@<sha> # vX.Y.Z`); Sonar rule `githubactions:S7637` flags tag references. The org's reusable workflows are called on `@main` in `publish_docker.yaml`, `test_docker_image.yaml`, `publish_chart.yaml` and `test_chart.yaml`, and `sonar-project.properties` exempts them from the rule.
 - Renovate runs with the org-wide config (`renovate.json` in `OmniTrustILM/.github`) and limits how many pull requests it keeps open, so some updates have no PR yet. A dependency refresh checks every pin, not only the open Renovate PRs.
 - Python bumps in the chart workflows wait until PyYAML, pinned by wheel hash in `tests/helm/requirements.txt`, ships wheels for the new Python version.
 - A pull request that changes the chart needs a `-develop` chart version (between releases it is `<release>-<n>-develop`, e.g. `1.1.0-1-develop`); Test Chart enforces this for branches whose name does not start with `release`. The release PR sets `version`, `appVersion`, `image.tag` in `values.yaml` and the `image.tag` row of the chart README to the release version.
 - A new `APP_*` variable goes into the README table, and into the chart's deployment template and values when Helm should set it.
 - Commits: one plain description of the change, signed off with `git commit -s` (the DCO check runs on every PR), with no co-author trailers and no mention of AI tooling.
-- Pull requests need a Copilot review: the Require Copilot Review check fails until `copilot-pull-request-reviewer` has reviewed or commented.
 
 ## CI checks
 
@@ -54,8 +53,9 @@ The org Trivy policy blocks vulnerabilities only in tag builds. On pull requests
 - **Sonar Main** (`sonar_push.yml`): analyzes `main` on every push, which keeps the SonarCloud main branch, the baseline for pull request analysis, current.
 - **CodeQL** (`codeql.yml`): Go and GitHub Actions analysis.
 - **Test Docker image** (`test_docker_image.yaml`): builds the image and runs the Trivy scan, where vulnerabilities only warn.
-- **Test Chart** (`test_chart.yaml`): runs for changes to the chart, `tests/helm` or the workflow itself, with the Python chart tests, `ct lint` and `ct install` on kind.
-- **Require Copilot Review** and **DCO**.
+- **Test Chart** (`test_chart.yaml`): runs for changes to the chart, `tests/helm` or the workflow itself. The Python chart tests run here; the org's reusable `charts-test.yml` checks the `-develop` version, runs `ct lint` and `ct install` on kind, and only when the chart changed.
+- **Publish Chart** (`publish_chart.yaml`): the org's reusable `charts-publish.yml` pushes and signs a changed chart on `main` (moving the `0.0.0` develop tag) and on release tags.
+- **DCO**.
 
 For a local Sonar check, run a throwaway `sonarqube:community` container, create a token on it, generate `coverage.out` (`go test -race -coverprofile=coverage.out ./...`) and the lint report, and run `sonar-scanner -Dsonar.host.url=http://localhost:9000 -Dsonar.projectKey=cbom-repository-local` with `SONAR_TOKEN` set to that token. Its rules differ from SonarCloud's, so SonarCloud on the PR stays authoritative.
 
