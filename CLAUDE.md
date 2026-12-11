@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Guidance for agents working in this repository. The REST API, upload behavior and environment variables are documented in [README.md](README.md), local setup in [DEV.md](DEV.md), and the Helm chart in [its README](deploy/charts/cbom-repository/README.md).
+Guidance for agents working in this repository. Product guides live in [docs/site/](docs/site/index.md), development commands in [DEV.md](DEV.md), and Helm values in the [chart README](deploy/charts/cbom-repository/README.md).
 
 ## Repo map
 
@@ -43,7 +43,7 @@ The org Trivy policy blocks vulnerabilities only in tag builds. On pull requests
 - Renovate runs with the org-wide config (`renovate.json` in `OmniTrustILM/.github`) and limits how many pull requests it keeps open, so some updates have no PR yet. A dependency refresh checks every pin, not only the open Renovate PRs.
 - Python bumps in the chart workflows wait until PyYAML, pinned by wheel hash in `tests/helm/requirements.txt`, ships wheels for the new Python version.
 - A pull request that changes the chart needs a `-develop` chart version (between releases it is `<release>-<n>-develop`, e.g. `1.1.0-1-develop`); Test Chart enforces this for branches whose name does not start with `release`. The release PR sets `version`, `appVersion`, `image.tag` in `values.yaml` and the `image.tag` row of the chart README to the release version.
-- A new `APP_*` variable goes into the README table, and into the chart's deployment template and values when Helm should set it.
+- Document new `APP_*` variables in the [configuration reference](docs/site/configuration.md). Update the chart deployment template and values when Helm should set the variable.
 - Commits: one plain description of the change, signed off with `git commit -s` (the DCO check runs on every PR), with no co-author trailers and no mention of AI tooling.
 
 ## CI checks

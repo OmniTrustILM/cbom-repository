@@ -1,35 +1,25 @@
 # Development guide
 
-## How to run `CBOM-Repository` locally
+Follow the [Quickstart](docs/site/quickstart.md) to run CBOM Repository from source against a test bucket and exercise the HTTP API.
 
-### Prerequisites 
+## Use the local Compose backend
 
-Since `CBOM-Repository` is a wrapper over an s3-compatible object storage, we need to make sure that the object storage is up and running before we start the service itself. Please run `make docker-compose-up` to start a MinIO docker container and create a bucket in it.
+If your Docker environment can supply the `minio/minio:latest` and `minio/mc:latest` images from [the Compose file](docker-compose.yml), start the disposable backend from the repository root.
 
-Once you are finished, please run `make docker-compose-down` to clean up.
-
-### Configuration
-
-In the root folder of this repository, please create a file, for example `.envrc.dev`, and paste the following text into it:
 ```bash
-#!/bin/bash
-
-APP_S3_ACCESS_KEY="minioadmin"
-APP_S3_SECRET_KEY="minioadmin"
-APP_S3_REGION="eu-west-1"
-APP_S3_ENDPOINT="http://localhost:9000"
-APP_S3_BUCKET="czert"
+docker compose up -d minio-s3
+docker compose run --rm createbuckets
 ```
 
-then make an executable bash script:
+For the quickstart settings, use endpoint `http://localhost:9000`, region `eu-west-1`, bucket `czert`, and `minioadmin` for both credentials. Use the backend on a trusted development network. When you finish, `make docker-compose-down` removes the disposable containers and their volumes.
+
+## Build and test
+
+Run these commands from the repository root.
+
 ```bash
-#!/bin/bash
-
-set -o allexport
-source .envrc.dev
-set +o allexport
-
 make build
-./artifacts/svc
+make unit_test
 ```
-and run it.
+
+The build produces `artifacts/svc`. The Go tests use mocked or faked S3 clients and run without MinIO.
