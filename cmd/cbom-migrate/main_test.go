@@ -21,21 +21,22 @@ import (
 const migrationTestKey = "urn:uuid:7ec6498c-912e-4813-96d1-b01e70fbadaa-1"
 
 type migrationTestObject struct {
-	body string
-	meta string
-	tag  string
-	time time.Time
+	body    string
+	meta    string
+	tag     string
+	time    time.Time
+	omitTag bool
 }
 
 type migrationTestServer struct {
-	mu                sync.Mutex
-	server            string
-	objects           map[string]migrationTestObject
-	version           string
-	receiverVersion   string
-	modifyReplicaTime time.Duration
-	putCount          int
-	override          func(http.ResponseWriter, *http.Request) bool
+	mu              sync.Mutex
+	server          string
+	objects         map[string]migrationTestObject
+	version         string
+	receiverVersion string
+	onFirstReplica  func(*migrationTestObject)
+	putCount        int
+	override        func(http.ResponseWriter, *http.Request) bool
 }
 
 type migrationTestListEntry struct {
@@ -75,6 +76,10 @@ func (storage *migrationTestServer) ServeHTTP(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if r.URL.Query().Has("tagging") {
+		if object.omitTag {
+			_, _ = io.WriteString(w, `<Tagging><TagSet></TagSet></Tagging>`)
+			return
+		}
 		tag := object.tag
 		if tag == "" {
 			tag = "b"
@@ -86,7 +91,9 @@ func (storage *migrationTestServer) ServeHTTP(w http.ResponseWriter, r *http.Req
 	w.Header().Set("Content-Type", "application/vnd.cyclonedx+json")
 	w.Header().Set("Last-Modified", object.time.UTC().Format(http.TimeFormat))
 	w.Header().Set("ETag", `"object"`)
-	w.Header().Set("x-amz-meta-version", object.meta)
+	if object.meta != "" {
+		w.Header().Set("x-amz-meta-version", object.meta)
+	}
 	if r.Method == http.MethodGet && r.Header.Get("If-Match") == `"object"` {
 		_, _ = io.WriteString(w, object.body)
 	}
@@ -143,7 +150,11 @@ func (storage *migrationTestServer) put(w http.ResponseWriter, r *http.Request, 
 	if storage.objects == nil {
 		storage.objects = make(map[string]migrationTestObject)
 	}
-	storage.objects[key] = migrationTestObject{body: string(body), meta: r.Header.Get("x-amz-meta-version"), time: stamp.Add(storage.modifyReplicaTime)}
+	replica := migrationTestObject{body: string(body), meta: r.Header.Get("x-amz-meta-version"), time: stamp}
+	if storage.putCount == 0 && storage.onFirstReplica != nil {
+		storage.onFirstReplica(&replica)
+	}
+	storage.objects[key] = replica
 	storage.putCount++
 }
 
@@ -249,12 +260,27 @@ func TestMigrationChecksFirstReplicaRegardlessOfReportedVersion(t *testing.T) {
 	cases := []struct {
 		name         string
 		version      string
-		alterTime    time.Duration
 		alreadyThere bool
+		alter        func(*migrationTestObject)
+		mismatch     string
 	}{
 		{name: "older version preserves timestamps", version: "1.0.6"},
 		{name: "newer version preserves timestamps", version: "2.0.0", alreadyThere: true},
-		{name: "receiver changes listing timestamp", version: "2.0.0", alterTime: time.Millisecond},
+		{
+			name: "receiver changes listing timestamp", version: "2.0.0",
+			alter:    func(replica *migrationTestObject) { replica.time = replica.time.Add(time.Millisecond) },
+			mismatch: "LIST or HEAD timestamp",
+		},
+		{
+			name: "receiver drops a tag", version: "2.0.0",
+			alter:    func(replica *migrationTestObject) { replica.omitTag = true },
+			mismatch: "metadata",
+		},
+		{
+			name: "receiver drops user metadata", version: "2.0.0",
+			alter:    func(replica *migrationTestObject) { replica.meta = "" },
+			mismatch: "metadata",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -265,7 +291,7 @@ func TestMigrationChecksFirstReplicaRegardlessOfReportedVersion(t *testing.T) {
 				migrationTestKey + "0": {body: `{"version":10}`, meta: "10", time: stamp.Add(time.Millisecond)},
 			}
 			source := &migrationTestServer{server: "MinIO", objects: maps.Clone(objects)}
-			target := &migrationTestServer{server: "RustFS", receiverVersion: tc.version, modifyReplicaTime: tc.alterTime}
+			target := &migrationTestServer{server: "RustFS", receiverVersion: tc.version, onFirstReplica: tc.alter}
 			if tc.alreadyThere {
 				target.objects = map[string]migrationTestObject{migrationTestKey: first}
 			}
@@ -273,12 +299,14 @@ func TestMigrationChecksFirstReplicaRegardlessOfReportedVersion(t *testing.T) {
 			t.Cleanup(sourceServer.Close)
 			t.Cleanup(targetServer.Close)
 			env := migrationTestEnv(sourceServer.URL, targetServer.URL)
-			err := run(context.Background(), []string{"--apply"}, io.Discard, func(key string) string { return env[key] })
-			if tc.alterTime != 0 {
-				require.ErrorContains(t, err, "first target replica failed verification: target object differs in LIST or HEAD timestamp")
+			var output bytes.Buffer
+			err := run(context.Background(), []string{"--apply"}, &output, func(key string) string { return env[key] })
+			if tc.alter != nil {
+				require.ErrorContains(t, err, "first target replica failed verification: target object differs in "+tc.mismatch)
 				require.ErrorContains(t, err, "object may remain in the target")
 				require.NotContains(t, err.Error(), migrationTestKey)
-				first.time = stamp.Add(tc.alterTime)
+				require.Empty(t, output.String())
+				tc.alter(&first)
 				target.state(t, 1, map[string]migrationTestObject{migrationTestKey: first})
 			} else {
 				require.NoError(t, err)
@@ -291,6 +319,33 @@ func TestMigrationChecksFirstReplicaRegardlessOfReportedVersion(t *testing.T) {
 			source.state(t, 0, objects)
 		})
 	}
+}
+
+func TestMigrationRejectsSourceInventoryChangeDuringCopy(t *testing.T) {
+	stamp := time.Date(2025, time.February, 3, 4, 5, 6, 789000000, time.UTC)
+	initial := map[string]migrationTestObject{
+		migrationTestKey:       {body: `{"version":1}`, meta: "1", time: stamp},
+		migrationTestKey + "0": {body: `{"version":10}`, meta: "10", time: stamp},
+	}
+	changed := maps.Clone(initial)
+	addedKey := migrationTestKey + "1"
+	changed[addedKey] = migrationTestObject{body: `{"version":11}`, meta: "11", time: stamp}
+	source := &migrationTestServer{server: "MinIO", objects: maps.Clone(initial)}
+	target := &migrationTestServer{server: "RustFS", onFirstReplica: func(*migrationTestObject) {
+		source.mu.Lock()
+		defer source.mu.Unlock()
+		source.objects[addedKey] = changed[addedKey]
+	}}
+	sourceServer, targetServer := httptest.NewServer(source), httptest.NewServer(target)
+	t.Cleanup(sourceServer.Close)
+	t.Cleanup(targetServer.Close)
+	env := migrationTestEnv(sourceServer.URL, targetServer.URL)
+	var output bytes.Buffer
+	err := run(context.Background(), []string{"--apply"}, &output, func(key string) string { return env[key] })
+	require.ErrorContains(t, err, "source inventory changed during migration")
+	require.Empty(t, output.String())
+	source.state(t, 0, changed)
+	target.state(t, len(initial), initial)
 }
 
 func TestMigrationRejectsInvalidSettingsBeforeConnecting(t *testing.T) {
