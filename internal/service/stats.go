@@ -79,20 +79,24 @@ func CalculateCryptoStats(ctx context.Context, bom *cdx.BOM) CryptoStats {
 // carry: truncated is true when the walk stopped descending at maxComponentDepth, so the
 // counts are a lower bound. Uploads persist that as store.MetaCryptoStatsTruncatedKey.
 func countCryptoStats(ctx context.Context, bom *cdx.BOM) (CryptoStats, bool) {
+	return countCryptoStatsWithLogger(ctx, bom, slog.Default())
+}
+
+func countCryptoStatsWithLogger(ctx context.Context, bom *cdx.BOM, logger *slog.Logger) (CryptoStats, bool) {
 	var cryptoStats CryptoStats
 	if bom.Components == nil {
-		slog.WarnContext(ctx, "BOM has nil root level 'Components' field.", slog.String("serialNumber", bom.SerialNumber))
+		logger.WarnContext(ctx, "BOM has nil root level 'Components' field.", slog.String("serialNumber", bom.SerialNumber))
 		return cryptoStats, false
 	}
 
-	components, truncated := walkComponents(ctx, *bom.Components)
+	components, truncated := walkComponents(ctx, *bom.Components, logger)
 	for _, component := range components {
 		if component.Type != cdx.ComponentTypeCryptographicAsset {
 			continue
 		}
 
 		if component.CryptoProperties == nil {
-			slog.WarnContext(ctx, "Component is a crypto asset but has a nil CryptoProperties field. Skipping.", slog.String("bom-ref", component.BOMRef))
+			logger.WarnContext(ctx, "Component is a crypto asset but has a nil CryptoProperties field. Skipping.", slog.String("bom-ref", component.BOMRef))
 			continue
 		}
 		cryptoStats.CryptoAsset.Total += 1
@@ -132,7 +136,7 @@ type componentFrame struct {
 //
 // truncated reports whether that happened — a component at the bound actually had
 // children — which makes the returned set, and any count built from it, a lower bound.
-func walkComponents(ctx context.Context, top []cdx.Component) ([]*cdx.Component, bool) {
+func walkComponents(ctx context.Context, top []cdx.Component, logger *slog.Logger) ([]*cdx.Component, bool) {
 	found := make([]*cdx.Component, 0, len(top))
 	pending := make([]componentFrame, 0, len(top))
 	pushChildren := func(components *[]cdx.Component, depth int) {
@@ -155,7 +159,7 @@ func walkComponents(ctx context.Context, top []cdx.Component) ([]*cdx.Component,
 		if frame.depth >= maxComponentDepth {
 			if frame.component.Components != nil && len(*frame.component.Components) > 0 {
 				if !truncated {
-					slog.WarnContext(ctx, "Component tree nests deeper than the supported maximum. Deeper components are not counted.",
+					logger.WarnContext(ctx, "Component tree nests deeper than the supported maximum. Deeper components are not counted.",
 						slog.String("bom-ref", frame.component.BOMRef), slog.Int("max-depth", maxComponentDepth))
 				}
 				truncated = true

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"testing"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
@@ -40,7 +41,7 @@ func TestWalkComponents_DocumentOrder(t *testing.T) {
 		asset("b", asset("b.1")),
 	}
 
-	found, truncated := walkComponents(context.Background(), top)
+	found, truncated := walkComponents(context.Background(), top, slog.Default())
 	require.Equal(t, []string{"a", "a.1", "a.1.1", "a.2", "b", "b.1"}, walkNames(found))
 	require.False(t, truncated)
 }
@@ -54,7 +55,7 @@ func TestWalkComponents_DepthBoundTruncates(t *testing.T) {
 		current = asset(fmt.Sprintf("level-%d", level), current)
 	}
 
-	found, truncated := walkComponents(context.Background(), []cdx.Component{current})
+	found, truncated := walkComponents(context.Background(), []cdx.Component{current}, slog.Default())
 	require.True(t, truncated)
 	require.Len(t, found, maxComponentDepth)
 	require.Equal(t, "level-1", found[0].Name)
@@ -69,7 +70,7 @@ func TestWalkComponents_BoundWithoutChildrenIsNotTruncated(t *testing.T) {
 		current = asset(fmt.Sprintf("level-%d", level), current)
 	}
 
-	found, truncated := walkComponents(context.Background(), []cdx.Component{current})
+	found, truncated := walkComponents(context.Background(), []cdx.Component{current}, slog.Default())
 	require.False(t, truncated)
 	require.Len(t, found, maxComponentDepth)
 }
