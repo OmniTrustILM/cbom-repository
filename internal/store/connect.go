@@ -24,27 +24,10 @@ import (
 //   - *manager.Client: transfer manager.Client for efficient multi-part uploads
 //   - error: Any error encountered during configuration or connection verification
 func ConnectS3(ctx context.Context, cfg Config) (*s3.Client, *manager.Client, error) {
-	s3cfg, err := config.LoadDefaultConfig(
-		ctx,
-		config.WithRegion(cfg.Region),
-		config.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider(cfg.AccessKey, cfg.SecretKey, ""),
-		),
-	)
+	s3Client, err := NewS3Client(ctx, cfg)
 	if err != nil {
 		return nil, nil, err
 	}
-
-	if cfg.Endpoint != "" {
-		s3cfg.BaseEndpoint = aws.String(cfg.Endpoint)
-	}
-
-	var optFns []func(o *s3.Options)
-	optFns = append(optFns, func(o *s3.Options) {
-		o.UsePathStyle = cfg.UsePathStyle
-	})
-
-	s3Client := s3.NewFromConfig(s3cfg, optFns...)
 
 	// there is no ping() in the `aws-sdk-go-v2`, so we'll do connection check
 	// with a HeadBucket operation
@@ -56,4 +39,26 @@ func ConnectS3(ctx context.Context, cfg Config) (*s3.Client, *manager.Client, er
 	}
 
 	return s3Client, manager.New(s3Client), nil
+}
+
+// NewS3Client configures an S3 client without checking bucket connectivity.
+func NewS3Client(ctx context.Context, cfg Config) (*s3.Client, error) {
+	s3cfg, err := config.LoadDefaultConfig(
+		ctx,
+		config.WithRegion(cfg.Region),
+		config.WithCredentialsProvider(
+			credentials.NewStaticCredentialsProvider(cfg.AccessKey, cfg.SecretKey, ""),
+		),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if cfg.Endpoint != "" {
+		s3cfg.BaseEndpoint = aws.String(cfg.Endpoint)
+	}
+
+	return s3.NewFromConfig(s3cfg, func(o *s3.Options) {
+		o.UsePathStyle = cfg.UsePathStyle
+	}), nil
 }

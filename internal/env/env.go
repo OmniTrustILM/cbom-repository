@@ -30,20 +30,8 @@ func New() (Config, error) {
 		return Config{}, err
 	}
 
-	if strings.TrimSpace(config.Store.Region) == "" {
-		return Config{}, errors.New("environment variable `APP_S3_REGION` must not contain whitespace characters only")
-	}
-
-	if strings.TrimSpace(config.Store.Bucket) == "" {
-		return Config{}, errors.New("environment variable `APP_S3_BUCKET` must not contain whitespace characters only")
-	}
-
-	if strings.TrimSpace(config.Store.AccessKey) == "" {
-		return Config{}, errors.New("environment variable `APP_S3_ACCESS_KEY` must not contain whitespace characters only")
-	}
-
-	if strings.TrimSpace(config.Store.SecretKey) == "" {
-		return Config{}, errors.New("environment variable `APP_S3_SECRET_KEY` must not contain whitespace characters only")
+	if err := validateStore(config.Store); err != nil {
+		return Config{}, err
 	}
 
 	if config.Http.MaxBodySize <= 0 {
@@ -71,4 +59,36 @@ func New() (Config, error) {
 	}
 
 	return config, nil
+}
+
+// NewStore reads only the storage configuration used by maintenance commands.
+func NewStore() (store.Config, error) {
+	var config struct{ Store store.Config }
+	if err := envconfig.Process(defaultPrefix, &config); err != nil {
+		return store.Config{}, err
+	}
+	if err := validateStore(config.Store); err != nil {
+		return store.Config{}, err
+	}
+	return config.Store, nil
+}
+
+func validateStore(config store.Config) error {
+	if strings.TrimSpace(config.Region) == "" {
+		return errors.New("environment variable `APP_S3_REGION` must not contain whitespace characters only")
+	}
+
+	if strings.TrimSpace(config.Bucket) == "" {
+		return errors.New("environment variable `APP_S3_BUCKET` must not contain whitespace characters only")
+	}
+
+	if strings.TrimSpace(config.AccessKey) == "" {
+		return errors.New("environment variable `APP_S3_ACCESS_KEY` must not contain whitespace characters only")
+	}
+
+	if strings.TrimSpace(config.SecretKey) == "" {
+		return errors.New("environment variable `APP_S3_SECRET_KEY` must not contain whitespace characters only")
+	}
+
+	return nil
 }

@@ -57,7 +57,7 @@ The org Trivy policy blocks vulnerabilities only in tag builds. On pull requests
 - **Publish Chart** (`publish_chart.yaml`): the org's reusable `charts-publish.yml` pushes and signs a changed chart on `main` (moving the `0.0.0` develop tag) and on release tags.
 - **DCO**.
 
-For a local Sonar check, run a throwaway `sonarqube:community` container, create a token on it, generate `coverage.out` (`go test -race -coverprofile=coverage.out ./...`) and the lint report, and run `sonar-scanner -Dsonar.host.url=http://localhost:9000 -Dsonar.projectKey=cbom-repository-local` with `SONAR_TOKEN` set to that token. Its rules differ from SonarCloud's, so SonarCloud on the PR stays authoritative.
+For a local Sonar check, run a throwaway `sonarqube:community` container, create a token on it, generate `coverage.out` (`go test -race -coverpkg=./... -coverprofile=coverage.out ./...`) and the lint report, and run `sonar-scanner -Dsonar.host.url=http://localhost:9000 -Dsonar.projectKey=cbom-repository-local` with `SONAR_TOKEN` set to that token. Its rules differ from SonarCloud's, so SonarCloud on the PR stays authoritative.
 
 ## Local-only files
 

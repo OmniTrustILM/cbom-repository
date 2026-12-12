@@ -9,7 +9,7 @@ lint:
 
 .PHONY: unit_test
 unit_test:
-	go test -parallel 6 -race -count=1 -coverprofile=ut_coverage.out -v ./...
+	go test -parallel 6 -race -count=1 -coverpkg=./... -coverprofile=ut_coverage.out -v ./...
 
 .PHONY: mockgen
 mockgen:
