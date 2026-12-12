@@ -11,7 +11,6 @@ import (
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/OmniTrustILM/cbom-repository/internal/store"
-	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
@@ -71,8 +70,6 @@ func (r Recount) Inventory(ctx context.Context) (RecountInventory, error) {
 			out.Current++
 		case hasMarker:
 			out.Other++
-		case aws.ToInt32(head.MissingMeta) != 0:
-			out.Skipped++
 		default:
 			out.Candidates = append(out.Candidates, key)
 			out.snapshots[key] = head

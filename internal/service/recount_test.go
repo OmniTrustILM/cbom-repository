@@ -46,7 +46,11 @@ func TestRecountInventoryAndApply(t *testing.T) {
 	f.putRecount(empty, old, recountNested, map[string]string{"crypto-stats-version": ""})
 	f.putRecount("unrelated-7", old, recountNested, nil)
 	f.putRecount("urn:uuid:not-a-uuid-1", old, recountNested, nil)
-	obj := f.objects[numbered]
+	obj := f.objects[current]
+	obj.headers.MissingMeta = aws.Int32(1)
+	f.objects[current] = obj
+
+	obj = f.objects[numbered]
 	obj.headers.CacheControl = aws.String("private, max-age=60")
 	obj.headers.ContentDisposition = aws.String("attachment; filename=cbom.json")
 	obj.headers.ContentEncoding = aws.String("identity")
@@ -134,11 +138,11 @@ func TestRecountReportsUnsupportedAndMalformedObjectsAsFailed(t *testing.T) {
 	recount := service.NewRecount(store.NewRecount("bucket", f))
 	inventory, err := recount.Inventory(t.Context())
 	require.NoError(t, err)
-	require.Equal(t, 1, inventory.Skipped)
-	require.Equal(t, []string{malformed, foreign, trailing, protected, huge, invalidExpires, noncanonicalExpires, replicated}, inventory.Candidates)
+	require.Equal(t, []string{malformed, foreign, trailing, protected, incomplete, huge, invalidExpires, noncanonicalExpires, replicated}, inventory.Candidates)
+	require.Zero(t, inventory.Skipped)
 	result, err := recount.Apply(t.Context(), inventory, store.RecountAWS, nil)
-	require.Error(t, err)
-	require.Equal(t, service.RecountResult{Failed: 8}, result)
+	require.EqualError(t, err, "recount failed for 9 objects")
+	require.Equal(t, service.RecountResult{Failed: 9}, result)
 	require.Equal(t, 3, f.recountGets)
 	require.Empty(t, f.recountCopies)
 	for key, obj := range f.objects {
