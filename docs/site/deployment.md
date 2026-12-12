@@ -4,16 +4,16 @@ sidebar_position: 3
 
 # Deployment
 
-CBOM Repository serves an HTTP API and stores BOMs in an S3-compatible bucket. For Kubernetes, use the Helm chart with an existing backend or enable the chart's bundled MinIO. For a disposable local environment, follow the [quickstart](quickstart.md).
+CBOM Repository serves an HTTP API and stores BOMs in an S3-compatible bucket. For Kubernetes, connect the Helm chart to an external S3-compatible backend. For a disposable local environment, follow the [quickstart](quickstart.md).
 
 ## Kubernetes with Helm
 
-The chart requires Kubernetes 1.19 or later and Helm 3.8 or later. Select a namespace and provision the credentials in that namespace before installing. Use one of the storage configurations below in `values.yaml`.
+The chart requires Kubernetes 1.19 or later and Helm 3.8 or later. Select a namespace and provision the credentials in that namespace before installing. Set the storage configuration below in `values.yaml`.
 
-Install a published chart by setting `CHART_VERSION` to the version you want to run. The example uses chart version `1.2.0`.
+Set `CHART_VERSION` to the published chart version you want to run.
 
 ```bash
-CHART_VERSION=1.2.0
+CHART_VERSION="<published-chart-version>"
 helm upgrade --install ilm-cbom-repository \
   oci://hub.omnitrustregistry.com/ilm-helm/cbom-repository \
   --namespace ilm --version "$CHART_VERSION" --values values.yaml --wait
@@ -30,9 +30,6 @@ Create the bucket before starting the service. Give the service credentials that
 Create a Kubernetes Secret named `cbom-s3-credentials` in the release namespace with the keys `access_key` and `secret_key`. The chart uses that Secret in place of its generated credentials. Use a name other than the chart-managed `cbom-repository-secret`.
 
 ```yaml
-minio:
-  enabled: false
-
 cbomRepo:
   endpoint: "https://s3.example.net"
   region: "eu-west-1"
@@ -42,23 +39,6 @@ cbomRepo:
 ```
 
 Replace the example endpoint, region, and bucket with your backend settings. For AWS S3, set `endpoint: ""` to use SDK endpoint resolution, and choose the addressing style supported by your bucket. For external MinIO, use the S3 API endpoint, which is separate from the MinIO console.
-
-### Using bundled MinIO
-
-The chart installs its own MinIO StatefulSet only when `minio.enabled` is true. It then uses an init container to check for the configured bucket and create it if needed. Keep `cbomRepo.endpoint` at its default `http://minio-service:9000` unless you have changed the MinIO service endpoint. Provision storage using the cluster's default StorageClass, a selected `minio.persistence.storageClassName`, or an existing claim through `minio.persistence.existingClaim`.
-
-```yaml
-cbomRepo:
-  existingSecret: cbom-s3-credentials
-
-minio:
-  enabled: true
-  existingSecret: minio-environment
-```
-
-Create `cbom-s3-credentials` with the keys listed in the external S3 example. Its credentials must be able to access and, if needed, create the bucket on this MinIO server. Create `minio-environment` in the same namespace with `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, and `MINIO_BROWSER` set to `on` or `off`. If using the MinIO console, also set `MINIO_BROWSER_REDIRECT_URL`. Set `minio.console.enabled` separately to control whether Helm configures the console port. Use a name other than the chart-managed `minio-secret`.
-
-The two Secrets are independent. If a reference is empty, the chart generates that component's Secret from its literal values. Supply your own credentials before exposing the service. The chart defaults are for local testing.
 
 ### Check the deployment
 
@@ -92,8 +72,8 @@ The application image is published under `hub.omnitrustregistry.com/ilm/cbom-rep
 
 ## Upgrade or uninstall
 
-Keep the values file, credential references, and S3 location stable when upgrading. Pass the new chart version to the installation command above. Check health again after the rollout and confirm an existing BOM can still be retrieved.
+If the release already uses an external S3 backend, keep its existing values, credentials, and bucket when upgrading. Pass the new chart version to the installation command above, check health after rollout, and retrieve an existing BOM. If the previous release uses bundled MinIO, [migrate the bucket before upgrading](migrate-bundled-minio.md).
 
-To remove the release, use `helm uninstall ilm-cbom-repository --namespace ilm`. Manage retention of the bucket and any MinIO persistent volume claims separately from the release.
+To remove the release, use `helm uninstall ilm-cbom-repository --namespace ilm`. Manage retention of the external bucket through your storage provider.
 
 See the [Helm chart reference](https://github.com/OmniTrustILM/cbom-repository/blob/main/deploy/charts/cbom-repository/README.md) for the complete values list.

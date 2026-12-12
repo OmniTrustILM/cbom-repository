@@ -76,13 +76,6 @@ Return the image name of the curl
 {{- end -}}
 
 {{/*
-Return the image name of the minio
-*/}}
-{{- define "cbom-repository.minio.image" -}}
-{{ include "ilm-lib.images.image" (dict "image" .Values.minio.image "global" .Values.global) }}
-{{- end -}}
-
-{{/*
 Return the image pull secret names
 */}}
 {{- define "cbom-repository.imagePullSecrets" -}}
@@ -140,21 +133,6 @@ Render customized environment variables from configmaps and secrets, if any
 {{- end -}}
 
 {{/*
-Render customized environment variables, if any
-*/}}
-{{- define "cbom-repository.minio.customization.env" -}}
-{{- include "ilm-lib.customizations.render.yaml" ( dict "parts" (list .Values.global.additionalEnv.variables .Values.minio.additionalEnv.variables) "context" $ ) }}
-{{- end -}}
-
-{{/*
-Render customized environment variables from configmaps and secrets, if any
-*/}}
-{{- define "cbom-repository.minio.customization.envFrom" -}}
-{{- include "ilm-lib.customizations.render.configMapEnv" ( dict "parts" (list .Values.global.additionalEnv.configMaps .Values.minio.additionalEnv.configMaps) "context" $ ) }}
-{{- include "ilm-lib.customizations.render.secretEnv" ( dict "parts" (list .Values.global.additionalEnv.secrets .Values.minio.additionalEnv.secrets) "context" $ ) }}
-{{- end -}}
-
-{{/*
 Render customized command and arguments, if any
 */}}
 {{- define "cbom-repository.image.command" -}}
@@ -163,12 +141,4 @@ Render customized command and arguments, if any
 
 {{- define "cbom-repository.image.args" -}}
 {{- include "ilm-lib.tplvalues.render" (dict "value" .Values.image.args "context" $) }}
-{{- end -}}
-
-{{- define "cbom-repository.minio.image.command" -}}
-{{- include "ilm-lib.tplvalues.render" (dict "value" .Values.minio.image.command "context" $) }}
-{{- end -}}
-
-{{- define "cbom-repository.minio.image.args" -}}
-{{- include "ilm-lib.tplvalues.render" (dict "value" .Values.minio.image.args "context" $) }}
 {{- end -}}

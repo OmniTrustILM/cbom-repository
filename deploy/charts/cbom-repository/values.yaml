@@ -202,8 +202,8 @@ tolerations: []
 affinity: {}
 
 cbomRepo:
-  # Only "s3" is supported by this chart right now (MinIO uses the S3 API).
-  endpoint: "http://minio-service:9000"
+  # Set the external S3 API URL, or "" to use the AWS SDK endpoint resolver.
+  endpoint: null
   region: "eu-west-1"
   bucket: "cbom-repo"
   usePathStyle: true
@@ -229,95 +229,3 @@ cbomRepo:
   # Empty disables CORS; `*` allows any origin and is development-only, since
   # this service has no auth of its own.
   corsAllowedOrigins: ""
-
-minio:
-  enabled: false
-  # Includes MINIO_ROOT_USER, MINIO_ROOT_PASSWORD and the MinIO browser settings.
-  existingSecret: ""
-
-  image:
-    # minio is discontinued, pending an S3-compatible alternative (see #121)
-    registry: hub.omnitrustregistry.com
-    repository: ilm
-    name: minio
-    tag: RELEASE.2025-09-07T16-13-09Z
-    # the digest to be used instead of the tag
-    digest: ""
-    pullPolicy: IfNotPresent
-    # array of secret names
-    pullSecrets: []
-    # custom command and args
-    command: []
-    args: []
-    # default security context
-    securityContext:
-      runAsNonRoot: true
-      # runAsUser: 1000
-      readOnlyRootFilesystem: true
-    # probes configuration
-    probes:
-      liveness:
-        enabled: false
-        # custom probe command, will override the default one
-        custom: {}
-        initialDelaySeconds: 20
-        timeoutSeconds: 5
-        periodSeconds: 10
-        successThreshold: 1
-        failureThreshold: 3
-      readiness:
-        enabled: true
-        # custom probe command, will override the default one
-        custom: {}
-        initialDelaySeconds: 20
-        timeoutSeconds: 5
-        periodSeconds: 10
-        successThreshold: 1
-        failureThreshold: 3
-      startup:
-        enabled: true
-        # custom probe command, will override the default one
-        custom: {}
-        initialDelaySeconds: 15
-        timeoutSeconds: 5
-        periodSeconds: 10
-        successThreshold: 1
-        failureThreshold: 45
-    resources: {}
-      # We follow recommendations and general guidelines to manage resources from:
-      # https://master.sdk.operatorframework.io/docs/best-practices/managing-resources/
-      # We recommend default requests for CPU and Memory, leaving the limits as a conscious
-      # choice for the user. If you do want to specify your own resources, uncomment the following
-      # lines, adjust them as necessary, and remove the curly braces after 'resources'.
-      # requests:
-      #   cpu: 30m
-      #   memory: 40M
-      # limits: {}
-
-  additionalEnv:
-    variables: []
-    configMaps: []
-    secrets: []
-
-  rootUser: "minioadmin"
-  rootPassword: "minioadmin"
-
-  service:
-    type: ClusterIP
-    apiPort: 9000
-    consolePort: 9001
-
-  console:
-    enabled: true
-    redirectUrl: "https://cbom-repository.local/minio"
-
-  # persistence parameters
-  persistence:
-    enabled: true
-    storageClassName: ""
-    selector: {}
-    accessModes:
-      - ReadWriteOnce
-    existingClaim: ""
-    size: 10Gi
-    annotations: {}

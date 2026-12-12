@@ -7,6 +7,7 @@ CBOM Repository validates and stores CycloneDX Cryptographic Bills of Materials 
 - [Overview](docs/site/index.md)
 - [Quickstart](docs/site/quickstart.md)
 - [Deployment](docs/site/deployment.md)
+- [Upgrade from bundled MinIO](docs/site/migrate-bundled-minio.md)
 - [Configuration reference](docs/site/configuration.md)
 - [API usage](docs/site/api.md) and [OpenAPI specification](api/openapi.yaml)
 - [Troubleshooting](docs/site/troubleshooting.md)
@@ -31,7 +32,7 @@ go build -o cbom-recount ./cmd/cbom-recount
 
 Dry-run lists the bucket and reads object metadata. It reports legacy candidates with no statistics version marker, objects already marked version 2, objects with any other marker, and skipped objects. The candidate count is an estimate of rewrites since apply also checks the body and object settings. Dry-run credentials need `s3:ListBucket` on the bucket and `s3:GetObject` on its objects for HEAD requests.
 
-Apply is supported for the Helm chart's bundled MinIO release `RELEASE.2025-09-07T16-13-09Z` with plaintext storage. AWS S3 and other S3-compatible deployments support dry-run only. Set `APP_S3_ENDPOINT` to the MinIO endpoint. By selecting `chart-minio`, you confirm the release and that server-wide automatic encryption is disabled. The command checks that the endpoint identifies itself as MinIO and that the bucket has no default encryption or Object Lock. Apply credentials also need `s3:GetEncryptionConfiguration` and `s3:GetBucketObjectLockConfiguration` on the bucket and `s3:PutObject` on candidate keys. The same `s3:GetObject` permission allows reading candidate bodies.
+Apply is supported for the MinIO image bundled by earlier Helm chart releases at version `RELEASE.2025-09-07T16-13-09Z` with plaintext storage. AWS S3 and other S3-compatible deployments support dry-run only. Set `APP_S3_ENDPOINT` to the MinIO endpoint. By selecting `chart-minio`, you confirm the release and that server-wide automatic encryption is disabled. The command checks that the endpoint identifies itself as MinIO and that the bucket has no default encryption or Object Lock. Apply credentials also need `s3:GetEncryptionConfiguration` and `s3:GetBucketObjectLockConfiguration` on the bucket and `s3:PutObject` on candidate keys. The same `s3:GetObject` permission allows reading candidate bodies.
 
 ```sh
 go run ./cmd/cbom-recount --apply --storage-profile=chart-minio
