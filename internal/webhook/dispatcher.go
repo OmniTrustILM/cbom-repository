@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"io"
 	"log/slog"
 	randv2 "math/rand/v2"
 	"net"
@@ -17,10 +18,13 @@ import (
 	"time"
 )
 
-const pendingPerReceiver = 16
+const (
+	pendingPerReceiver    = 16
+	maxResponseDrainBytes = 4 << 10
+)
 
 type Dispatcher struct {
-	ctx       context.Context
+	done      <-chan struct{}
 	receivers []*worker
 }
 
@@ -66,7 +70,7 @@ func newHTTPClient() *http.Client {
 }
 
 func startDispatcher(ctx context.Context, receivers []receiver, loadDocument func(context.Context, Event) (Document, error), client *http.Client) *Dispatcher {
-	dispatcher := &Dispatcher{ctx: ctx}
+	dispatcher := &Dispatcher{done: ctx.Done()}
 	for _, receiver := range receivers {
 		worker := &worker{
 			receiver:     receiver,
@@ -81,8 +85,13 @@ func startDispatcher(ctx context.Context, receivers []receiver, loadDocument fun
 }
 
 func (d *Dispatcher) Enqueue(event Event) {
-	if d == nil || d.ctx.Err() != nil {
+	if d == nil {
 		return
+	}
+	select {
+	case <-d.done:
+		return
+	default:
 	}
 	var randomID [16]byte
 	_, _ = rand.Read(randomID[:])
@@ -182,6 +191,8 @@ func (w *worker) post(ctx context.Context, id string, payload []byte) (int, stri
 		}
 		return 0, "HTTPS request failed"
 	}
+	// Reading small acknowledgements to EOF allows HTTP/1.1 connection reuse.
+	_, _ = io.CopyN(io.Discard, res.Body, maxResponseDrainBytes)
 	_ = res.Body.Close()
 	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
 		return res.StatusCode, "receiver returned a non-2xx response"

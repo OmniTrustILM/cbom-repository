@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"net/url"
 	"strconv"
 	"sync/atomic"
@@ -145,6 +146,25 @@ func TestWebhookReceiversAreIndependentAndBounded(t *testing.T) {
 	require.JSONEq(t, `{"event":"cbom.uploaded","serialNumber":"urn:uuid:853e3224-68a7-414f-9060-f28ffa627aad","version":3,"created_at":"2026-12-12T12:00:00Z","cryptoStats":{"algorithms":3}}`, string(first.body))
 }
 
+func TestWebhookEnqueueRespectsDispatcherCancellation(t *testing.T) {
+	queue := make(chan delivery, 1)
+	receivers := []*worker{{queue: queue}}
+
+	running := startDispatcher(context.Background(), nil, nil, nil)
+	running.receivers = receivers
+	event := exampleEvent()
+	running.Enqueue(event)
+	require.Len(t, queue, 1)
+	require.Equal(t, event, (<-queue).event)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped := startDispatcher(ctx, nil, nil, nil)
+	stopped.receivers = receivers
+	cancel()
+	stopped.Enqueue(event)
+	require.Empty(t, queue)
+}
+
 func TestWebhookTLSAndRedirectPolicy(t *testing.T) {
 	var redirected atomic.Bool
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -185,6 +205,49 @@ func TestWebhookDeadlineAndCanceledRetry(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	require.False(t, waitForRetry(ctx, time.Hour))
+}
+
+func TestWebhookReusesHTTP1ConnectionAfterAcknowledgement(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Proto != "HTTP/1.1" {
+			w.WriteHeader(http.StatusHTTPVersionNotSupported)
+			return
+		}
+		_, _ = io.WriteString(w, "acknowledged")
+	}))
+	defer server.Close()
+
+	connections := make(chan httptrace.GotConnInfo, 2)
+	ctx := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{
+		GotConn: func(info httptrace.GotConnInfo) { connections <- info },
+	})
+	w := worker{receiver: exampleReceiver(t, server.URL), client: trustTLSServer(server)}
+	for _, id := range []string{"first", "second"} {
+		status, failure := w.post(ctx, id, []byte(`{}`))
+		require.Equal(t, http.StatusOK, status)
+		require.Empty(t, failure)
+	}
+
+	first, second := await(t, connections), await(t, connections)
+	require.False(t, first.Reused)
+	require.True(t, second.Reused)
+	require.Same(t, first.Conn, second.Conn)
+}
+
+func TestWebhookBoundsDrainForUnknownLengthAcknowledgement(t *testing.T) {
+	body := &countedAcknowledgement{Reader: bytes.NewReader(make([]byte, maxResponseDrainBytes+1))}
+	w := worker{
+		receiver: exampleReceiver(t, "https://receiver.example"),
+		client: &http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: body, ContentLength: -1}, nil
+		})},
+	}
+
+	status, failure := w.post(t.Context(), "signed", []byte(`{}`))
+	require.Equal(t, http.StatusServiceUnavailable, status)
+	require.Equal(t, "receiver returned a non-2xx response", failure)
+	require.Equal(t, 1, body.Len())
+	require.True(t, body.closed)
 }
 
 func TestWebhookPayloadFailures(t *testing.T) {
@@ -231,6 +294,16 @@ type transportFunc func(*http.Request) (*http.Response, error)
 
 func (f transportFunc) RoundTrip(r *http.Request) (*http.Response, error) {
 	return f(r)
+}
+
+type countedAcknowledgement struct {
+	*bytes.Reader
+	closed bool
+}
+
+func (body *countedAcknowledgement) Close() error {
+	body.closed = true
+	return nil
 }
 
 func trustTLSServer(server *httptest.Server) *http.Client {
