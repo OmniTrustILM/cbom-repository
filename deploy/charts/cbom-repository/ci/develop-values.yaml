@@ -1,6 +1,12 @@
-minio:
-  enabled: true
-
 image:
-  tag: develop-latest
-  pullPolicy: Always
+  registry: localhost
+  repository: ""
+  tag: chart-ci
+  pullPolicy: Never
+
+cbomRepo:
+  endpoint: "http://rustfs:9000"
+  region: "us-east-1"
+  bucket: "cbom-helm-ci"
+  usePathStyle: true
+  existingSecret: cbom-chart-s3

@@ -17,7 +17,8 @@ mockgen:
 
 .PHONY: docker-compose-up 
 docker-compose-up:
-	docker compose up -d --force-recreate --always-recreate-deps --renew-anon-volumes
+	docker compose up -d rustfs
+	docker compose run --rm createbuckets
 
 .PHONY: docker-compose-down
 docker-compose-down:

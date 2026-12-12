@@ -4,7 +4,9 @@ on:
   pull_request:
     paths:
       - 'deploy/charts/**'
+      - 'deploy/dev/init-s3-bucket.sh'
       - 'tests/helm/**'
+      - 'tests/helm-integration/**'
       - '.github/workflows/test_chart.yaml'
     branches: [ main ]
   workflow_dispatch:
@@ -15,6 +17,8 @@ permissions:
 jobs:
   check:
     uses: OmniTrustILM/.github/.github/workflows/charts-test.yml@main
+    with:
+      install: false
 
   unit-tests:
     name: Chart unit tests
@@ -40,3 +44,33 @@ jobs:
           "$test_venv/bin/python" -m pip install --require-hashes --only-binary=:all: -r tests/helm/requirements.txt
           helm dependency build deploy/charts/cbom-repository
           "$test_venv/bin/python" -B -m unittest discover -s tests/helm -p 'test_*.py' -v
+
+      - name: Create kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: chart-testing
+
+      - name: Build and load CBOM Repository
+        run: |
+          docker build -t localhost/cbom-repository:chart-ci .
+          kind load docker-image localhost/cbom-repository:chart-ci --name chart-testing
+
+      - name: Provision external S3 for the chart test
+        run: |
+          kubectl create namespace cbom-chart-ci
+          kubectl -n cbom-chart-ci create secret generic cbom-chart-s3 \
+            --from-literal=access_key=cbom-chart-fixture \
+            --from-literal=secret_key=cbom-chart-fixture-key
+          kubectl -n cbom-chart-ci create configmap rustfs-bootstrap --from-file=deploy/dev/init-s3-bucket.sh
+          kubectl -n cbom-chart-ci apply -f tests/helm-integration/rustfs.yaml
+          if ! kubectl -n cbom-chart-ci wait --for=condition=complete job/create-cbom-bucket --timeout=180s; then
+            kubectl -n cbom-chart-ci logs job/create-cbom-bucket
+            exit 1
+          fi
+
+      - name: Install and test the chart
+        run: |
+          helm upgrade --install cbom-repository deploy/charts/cbom-repository \
+            --namespace cbom-chart-ci --values deploy/charts/cbom-repository/ci/develop-values.yaml \
+            --wait --timeout 5m
+          helm test cbom-repository --namespace cbom-chart-ci --logs --timeout 2m

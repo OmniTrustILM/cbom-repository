@@ -38,7 +38,7 @@ CORS controls which browser origins can read cross-origin responses. The service
 | --- | --- | --- | --- |
 | `APP_S3_REGION` | Required | `cbomRepo.region` | Bucket region. The chart supplies `eu-west-1` by default. |
 | `APP_S3_BUCKET` | Required | `cbomRepo.bucket` | Target bucket. The chart supplies `cbom-repo` by default. |
-| `APP_S3_ENDPOINT` | Empty | `cbomRepo.endpoint` | Custom S3 API URL, including scheme and port if needed. Empty lets the AWS SDK resolve the endpoint. The chart supplies the bundled MinIO service URL by default, even when MinIO is disabled. |
+| `APP_S3_ENDPOINT` | Empty | `cbomRepo.endpoint` | Custom S3 API URL, including scheme and port if needed. Set an explicit URL for a custom S3 endpoint or an empty string for AWS SDK endpoint resolution. |
 | `APP_S3_ACCESS_KEY` | Required | `cbomRepo.existingSecret` key `access_key` | Static S3 access key. Without an existing Secret, the chart uses `cbomRepo.accessKey` to generate one. |
 | `APP_S3_SECRET_KEY` | Required | `cbomRepo.existingSecret` key `secret_key` | Static S3 secret key. Without an existing Secret, the chart uses `cbomRepo.secretKey` to generate one. |
 | `APP_S3_USE_PATH_STYLE` | `true` | `cbomRepo.usePathStyle` | With path-style addressing, requests use `endpoint/bucket`. Set `false` when your backend expects the bucket in the hostname. |
@@ -171,6 +171,6 @@ Delivery is best effort. A restart, outage, or full queue can cause missed event
 
 Use the same S3 bucket and receiver configuration across replicas. The S3 backend must support conditional object creation with `If-None-Match: *` for both single-part and multipart uploads. Concurrent uploads for an explicit serial number and version yield one successful write and a conflict for the other writers. Automatic version assignment retries against the shared bucket before reporting a conflict. During a rolling upgrade, duplicate protection applies once all the writers use conditional creation.
 
-For Helm, set `global.replicaCount: 2` or higher and `minio.enabled: false`. Use `cbomRepo.endpoint` and the bucket credentials to connect every replica to the same external S3-compatible service. See [Using an external S3 backend](deployment.md#using-an-external-s3-backend).
+For Helm, set `global.replicaCount: 2` or higher. Use `cbomRepo.endpoint` and the bucket credentials to connect every replica to the same external S3-compatible service. See [Using an external S3 backend](deployment.md#using-an-external-s3-backend).
 
 The replica that stores a CBOM queues its event locally. Other replicas keep accepting uploads if it stops. Notifications queued or in progress on the stopped replica can be lost. Delivery order across replicas can differ from upload order. Continue polling the shared feed to reconcile.

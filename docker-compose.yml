@@ -1,27 +1,30 @@
 services:
-  minio-s3:
-    image: minio/minio:latest
-    container_name: minio-s3
-    restart: always
+  rustfs:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     ports:
-      - 9000:9000
-      - 9001:9001
+      - "127.0.0.1:${CBOM_S3_PORT:-9000}:9000"
+      - "127.0.0.1:${CBOM_S3_CONSOLE_PORT:-9001}:9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-    command: server /tmp --console-address ":9001"
+      RUSTFS_ACCESS_KEY: rustfsadmin
+      RUSTFS_SECRET_KEY: rustfsadmin
+      RUSTFS_REGION: eu-west-1
+      RUSTFS_CONSOLE_ENABLE: "true"
+    volumes:
+      - rustfs-data:/data
+
   createbuckets:
-    image: minio/mc:latest
+    image: amazon/aws-cli:2.43.7@sha256:7c55c4b0a46756763006bc78766dcbcbb30f1642f26a5ec73b31af255bff12bd
     depends_on:
-      - minio-s3
-    entrypoint: >
-      /bin/sh -c "
-      until /usr/bin/mc alias set myminio http://minio-s3:9000 minioadmin minioadmin; do
-        echo 'Waiting for MinIO to be ready...';
-        sleep 1;
-      done;
-      /usr/bin/mc mb myminio/czert;
-      exit 0;
-      "
+      - rustfs
+    entrypoint: ["/bin/sh", "/scripts/init-s3-bucket.sh"]
+    environment:
+      S3_ENDPOINT: http://rustfs:9000
+      S3_BUCKET: czert
+      AWS_DEFAULT_REGION: eu-west-1
+      AWS_ACCESS_KEY_ID: rustfsadmin
+      AWS_SECRET_ACCESS_KEY: rustfsadmin
+    volumes:
+      - ./deploy/dev/init-s3-bucket.sh:/scripts/init-s3-bucket.sh:ro
+
 volumes:
-  minio-db-volume:
+  rustfs-data:

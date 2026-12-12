@@ -32,6 +32,11 @@ helm show values oci://hub.omnitrustregistry.com/ilm-helm/cbom-repository > valu
 ```
 Now edit the `values.yaml` according to your desired state, see [Configurable parameters](#configurable-parameters) for more information.
 
+Provision the S3 bucket before installation. Set `cbomRepo.endpoint` to the external
+S3 API URL, or set it to `""` to let the AWS SDK resolve the AWS S3 endpoint. Set the
+bucket, region, addressing style, and credentials for that storage.
+[External S3 deployment guide](../../../docs/site/deployment.md#using-an-external-s3-backend)
+
 **Install**
 
 For the basic installation, run:
@@ -47,6 +52,11 @@ Always make sure you save the `values.yaml` and all `--set` and `--set-file` opt
 
 > **Warning**
 > Be sure that you always save your previous configuration!
+
+If the current release uses `minio.enabled: true`, migrate and verify its data
+before upgrading to this chart. Remove the old `minio` settings and point `cbomRepo`
+at the verified destination. Releases already using external S3 can keep their
+storage settings. [Bundled MinIO migration guide](../../../docs/site/migrate-bundled-minio.md)
 
 For upgrading the installation, update your configuration and run:
 ```bash
@@ -116,7 +126,7 @@ The following values may be configured:
 | logging.level                                | `"INFO"`                    | Allowed values are `"INFO"`, `"DEBUG"`, `"WARN"`, `"TRACE"`           |
 | service.type                                 | `"ClusterIP"`               | Type of the service that is exposed                                   |
 | service.port                                 | `8080`                      | Port number of the exposed service                                    |
-| cbomRepo.endpoint                            | `http://minio-service:9000` | Base endpoint for CBOM S3 storage                                     |
+| cbomRepo.endpoint                            | Required                    | External S3 API URL or `""` for AWS SDK endpoint resolution           |
 | cbomRepo.region                              | `eu-west-1`                 | Region for CBOM S3 storage                                            |
 | cbomRepo.bucket                              | `cbom-repo`                 | Bucket name for CBOM S3 storage                                       |
 | cbomRepo.usePathStyle                        | `true`                      | Use path style for S3 storage access                                  |
@@ -124,8 +134,6 @@ The following values may be configured:
 | cbomRepo.accessKey                           | `minioadmin`                | Access key for CBOM S3 storage                                        |
 | cbomRepo.secretKey                           | `minioadmin`                | Secret key for CBOM S3 storage                                        |
 | cbomRepo.corsAllowedOrigins                  | `""`                        | Origin of the ILM web console, e.g. `https://ilm.example.net` (§CORS) |
-| minio.enabled                                | `false`                     | Enable/disable embedded MinIO server                                  |
-| minio.existingSecret                          | `""`                        | Existing Secret containing the MinIO environment; skips generated MinIO credentials |
 
 ##### CORS (`cbomRepo.corsAllowedOrigins`)
 
@@ -163,37 +171,20 @@ Two related requirements:
 
 #### Existing credential Secrets
 
-Create the referenced Secrets in the release namespace before starting the
-workloads. The chart does not create or manage them:
+Create the referenced Secret in the release namespace before starting the workload.
 
 ```yaml
 cbomRepo:
   existingSecret: cbom-s3-credentials
-minio:
-  enabled: true
-  existingSecret: minio-environment
 ```
 
-Use names different from `cbom-repository-secret` and `minio-secret`, respectively.
-Reusing a generated name is rejected because Helm would otherwise delete the
+Use a name different from `cbom-repository-secret`. The chart rejects the generated
+name because Helm would otherwise delete the
 previously chart-managed Secret when it disappears from the release manifest.
 
-`cbomRepo.existingSecret` requires `access_key` and `secret_key`. Both the CBOM
-container and the bucket initialization container use these keys.
-`cbomRepo.accessKey` and `cbomRepo.secretKey` are ignored and may be omitted.
-
-`minio.existingSecret` supplies the complete MinIO environment through `envFrom`.
-It requires `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`. Include `MINIO_BROWSER`
-with `on` or `off`; when using the console, also include
-`MINIO_BROWSER_REDIRECT_URL`. These supplied settings replace the generated
-browser settings; `minio.console.enabled` still controls the console port and
-server argument. `minio.rootUser`, `minio.rootPassword` and
-`minio.console.redirectUrl` are ignored. Disabling MinIO still omits all MinIO
-resources and the bucket initialization container.
-
-The two references are independent. An empty reference retains that component's
-generated Secret and existing literal-value behavior. When using embedded
-MinIO, ensure the CBOM credentials can access the configured bucket.
+`cbomRepo.existingSecret` uses the `access_key` and `secret_key` keys on the
+referenced Secret. Leave the reference empty to have the chart create its own
+Secret from `cbomRepo.accessKey` and `cbomRepo.secretKey`.
 
 #### Customization parameters
 
