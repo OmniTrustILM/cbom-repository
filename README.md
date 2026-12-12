@@ -13,6 +13,12 @@ CBOM Repository validates and stores CycloneDX Cryptographic Bills of Materials 
 
 For Helm values and templates, see the [chart README](deploy/charts/cbom-repository/README.md). For local development, see the [development guide](DEV.md).
 
+## Upload webhooks
+
+Set `CBOM_WEBHOOK_CONFIG=/etc/cbom-webhooks/webhooks.yaml` to send signed notifications to your own HTTPS receivers after successful uploads. See the [webhook configuration example](docs/site/configuration.md#upload-webhooks).
+
+Delivery is best effort. Continue polling `GET /v1/bom` to recover missed notifications. Installations with the default API prefix use `GET /api/v1/bom`.
+
 ## Recount legacy CBOM statistics
 
 Run the standalone command from a source checkout with the repository's existing `APP_S3_*` environment settings. The upgraded service continues to serve existing CBOMs. Recounting is a separate operator action. [Configuration reference](docs/site/configuration.md)

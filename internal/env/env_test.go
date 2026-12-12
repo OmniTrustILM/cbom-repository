@@ -31,6 +31,7 @@ func TestNewFunc(t *testing.T) {
 				"APP_HTTP_MAX_BODY_SIZE": "512",
 				"APP_LOG_LEVEL":          "DEBUG",
 				"APP_CHECK_ON_FETCH":     "true",
+				"CBOM_WEBHOOK_CONFIG":    "/etc/cbom/webhooks.yaml",
 			},
 			wantErr: false,
 			want: env.Config{
@@ -47,7 +48,8 @@ func TestNewFunc(t *testing.T) {
 					Prefix:      "/cbom/repo",
 					MaxBodySize: 512,
 				},
-				LogLevel: slog.LevelDebug,
+				LogLevel:      slog.LevelDebug,
+				WebhookConfig: "/etc/cbom/webhooks.yaml",
 				Service: service.Config{
 					CheckOnFetch: true,
 				},

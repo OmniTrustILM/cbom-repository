@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,7 +22,8 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("not found")
+	ErrNotFound      = errors.New("not found")
+	ErrAlreadyExists = errors.New("object already exists")
 )
 
 const (
@@ -337,7 +340,12 @@ func (s Store) KeyExists(ctx context.Context, key string) (bool, error) {
 	return false, err
 }
 
-// Upload stores an object in S3 with the specified key, metadata, and contents.
+type UploadReceipt struct {
+	ETag      string
+	VersionID string
+}
+
+// Upload creates an object in S3 with the specified key, metadata, and contents.
 // The object is uploaded with a SHA256 checksum for data integrity verification.
 //
 // Parameters:
@@ -346,8 +354,8 @@ func (s Store) KeyExists(ctx context.Context, key string) (bool, error) {
 //   - meta: Metadata to attach to the object (version and crypto stats)
 //   - contents: The byte slice containing the object's data to upload
 //
-// Returns an error if the upload operation fails.
-func (s Store) Upload(ctx context.Context, key string, meta Metadata, contents []byte) error {
+// Returns the stored object identity, ErrAlreadyExists if the key exists, or an upload error.
+func (s Store) Upload(ctx context.Context, key string, meta Metadata, contents []byte) (UploadReceipt, error) {
 	input := &manager.UploadObjectInput{
 		Bucket:            aws.String(s.cfg.Bucket),
 		Key:               aws.String(key),
@@ -355,14 +363,61 @@ func (s Store) Upload(ctx context.Context, key string, meta Metadata, contents [
 		Metadata:          meta.Map(),
 		ChecksumAlgorithm: managerTypes.ChecksumAlgorithmSha256,
 		ContentType:       aws.String("application/json"),
+		IfNoneMatch:       aws.String("*"),
 	}
-	_, err := s.s3Manager.UploadObject(ctx, input)
+	result, err := s.s3Manager.UploadObject(ctx, input)
+	if ctx.Err() == nil && uploadErrorMatches(err, "ConditionalRequestConflict") && !uploadErrorMatches(err, "PreconditionFailed") {
+		// Multipart completion conflicts require a new upload and a fresh reader.
+		input.Body = bytes.NewReader(contents)
+		result, err = s.s3Manager.UploadObject(ctx, input)
+	}
 	if err != nil {
+		if uploadErrorMatches(err, "PreconditionFailed") {
+			return UploadReceipt{}, ErrAlreadyExists
+		}
 		slog.ErrorContext(ctx, "`s3.manager.UploadObject()` failed.", slog.String("error", err.Error()))
-		return err
+		return UploadReceipt{}, err
 	}
+	if result == nil {
+		return UploadReceipt{}, nil
+	}
+	return UploadReceipt{ETag: aws.ToString(result.ETag), VersionID: aws.ToString(result.VersionID)}, nil
+}
 
-	return nil
+// A multipart failure can join an abort failure before the completion error.
+func uploadErrorMatches(err error, code string) bool {
+	for err != nil {
+		if operation, ok := err.(interface{ Operation() string }); ok {
+			switch operation.Operation() {
+			case "PutObject", "CompleteMultipartUpload":
+			default:
+				return false
+			}
+		}
+		if joined, ok := err.(interface{ Unwrap() []error }); ok {
+			return slices.ContainsFunc(joined.Unwrap(), func(cause error) bool {
+				return uploadErrorMatches(cause, code)
+			})
+		}
+		if matchesUploadErrorCode(err, code) {
+			return true
+		}
+		err = errors.Unwrap(err)
+	}
+	return false
+}
+
+func matchesUploadErrorCode(err error, code string) bool {
+	switch cause := err.(type) {
+	case interface{ HTTPStatusCode() int }:
+		return code == "PreconditionFailed" && cause.HTTPStatusCode() == http.StatusPreconditionFailed
+	case interface{ ErrorCode() string }:
+		if code == "PreconditionFailed" {
+			return strings.EqualFold(cause.ErrorCode(), code) || cause.ErrorCode() == "412"
+		}
+		return cause.ErrorCode() == code
+	}
+	return false
 }
 
 func (s Store) HealthCheck(ctx context.Context) error {

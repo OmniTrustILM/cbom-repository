@@ -41,6 +41,10 @@ func main() {
 		slog.Error("Initializing service layer failed.", slog.String("error", err.Error()))
 		os.Exit(1)
 	}
+	if err := svc.EnableWebhooks(context.Background(), cfg.WebhookConfig); err != nil {
+		slog.Error("Initializing webhooks failed.", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
 	slog.Debug("Service layer initialized.")
 
 	// Initialize health service with storage checker

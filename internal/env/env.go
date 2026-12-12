@@ -17,10 +17,11 @@ import (
 const defaultPrefix = "APP"
 
 type Config struct {
-	Store    store.Config
-	Http     http.Config
-	LogLevel slog.Level `envconfig:"APP_LOG_LEVEL" default:"INFO"`
-	Service  service.Config
+	Store         store.Config
+	Http          http.Config
+	LogLevel      slog.Level `envconfig:"APP_LOG_LEVEL" default:"INFO"`
+	Service       service.Config
+	WebhookConfig string `envconfig:"CBOM_WEBHOOK_CONFIG"`
 }
 
 func New() (Config, error) {
