@@ -28,6 +28,18 @@ type migrationTestObject struct {
 	omitTag bool
 }
 
+func (object migrationTestObject) writeTags(w io.Writer) {
+	if object.omitTag {
+		_, _ = io.WriteString(w, `<Tagging><TagSet></TagSet></Tagging>`)
+		return
+	}
+	tag := object.tag
+	if tag == "" {
+		tag = "b"
+	}
+	_, _ = fmt.Fprintf(w, `<Tagging><TagSet><Tag><Key>a</Key><Value>%s</Value></Tag></TagSet></Tagging>`, tag)
+}
+
 type migrationTestServer struct {
 	mu              sync.Mutex
 	server          string
@@ -76,15 +88,7 @@ func (storage *migrationTestServer) ServeHTTP(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if r.URL.Query().Has("tagging") {
-		if object.omitTag {
-			_, _ = io.WriteString(w, `<Tagging><TagSet></TagSet></Tagging>`)
-			return
-		}
-		tag := object.tag
-		if tag == "" {
-			tag = "b"
-		}
-		_, _ = fmt.Fprintf(w, `<Tagging><TagSet><Tag><Key>a</Key><Value>%s</Value></Tag></TagSet></Tagging>`, tag)
+		object.writeTags(w)
 		return
 	}
 	w.Header().Set("Content-Length", fmt.Sprint(len(object.body)))
