@@ -152,11 +152,12 @@ class ExistingSecretsTest(unittest.TestCase):
 
     def test_blank_bucket_and_region_require_configuration(self):
         for key in ("bucket", "region"):
-            with self.subTest(key=key), self.assertRaises(subprocess.CalledProcessError) as error:
+            with self.subTest(key=key):
                 values = external_values()
                 values["cbomRepo"][key] = " "
-                render(values)
-            self.assertIn(f"cbomRepo.{key} must", error.exception.stderr)
+                with self.assertRaises(subprocess.CalledProcessError) as error:
+                    render(values)
+                self.assertIn(f"cbomRepo.{key} must", error.exception.stderr)
 
 
 if __name__ == "__main__":
