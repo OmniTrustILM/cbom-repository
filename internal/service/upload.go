@@ -9,9 +9,11 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/OmniTrustILM/cbom-repository/internal/log"
 	"github.com/OmniTrustILM/cbom-repository/internal/store"
+	"github.com/OmniTrustILM/cbom-repository/internal/webhook"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/google/uuid"
@@ -155,44 +157,37 @@ type cryptoStatsMeta struct {
 
 func (s Service) uploadCaseSNInvalid(ctx context.Context, bom cdx.BOM, orig bytes.Buffer, stats cryptoStatsMeta) (BOMCreated, error) {
 	slog.DebugContext(ctx, "BOM does not have serial number specified - generating a new one.")
-	// serial number is missing, so we're going to generate a unique new one,
-	// that means this will be version 1, even if something else was set
 	bom.Version = 1
-
-	for {
-		// generate a new urn and make sure we don't conflict with an existing one
-		bom.SerialNumber = fmt.Sprintf("urn:uuid:%s", uuid.NewString())
-		exists, err := s.store.KeyExists(ctx, uploadKey(bom.SerialNumber, bom.Version))
-		if err != nil {
-			return BOMCreated{}, err
-		}
-		if !exists {
-			break
-		}
-	}
-	ctx = log.ContextAttrs(ctx, slog.String("new-serial-number", bom.SerialNumber))
-	slog.DebugContext(ctx, "New serial number generated.")
-
-	// store the original unchanged BOM
 	metaOriginal := store.Metadata{
 		Version:              "original",
 		CryptoStats:          stats.statsJSON,
 		CryptoStatsVersion:   CryptoStatsVersion,
 		CryptoStatsTruncated: stats.truncated,
 	}
-	if err := s.store.Upload(ctx, uploadKeyOriginal(bom.SerialNumber), metaOriginal, orig.Bytes()); err != nil {
-		return BOMCreated{}, err
+	for {
+		if err := ctx.Err(); err != nil {
+			return BOMCreated{}, err
+		}
+		bom.SerialNumber = fmt.Sprintf("urn:uuid:%s", uuid.NewString())
+		exists, err := s.store.KeyExists(ctx, uploadKey(bom.SerialNumber, bom.Version))
+		if err != nil {
+			return BOMCreated{}, err
+		}
+		if exists {
+			continue
+		}
+		if _, err := s.store.Upload(ctx, uploadKeyOriginal(bom.SerialNumber), metaOriginal, orig.Bytes()); err != nil {
+			if errors.Is(err, store.ErrAlreadyExists) {
+				continue
+			}
+			return BOMCreated{}, err
+		}
+		break
 	}
+	ctx = log.ContextAttrs(ctx, slog.String("new-serial-number", bom.SerialNumber))
 	slog.DebugContext(ctx, "Stored original BOM.")
 
 	// store the modified BOM with serialNumber and version set
-	meta := store.Metadata{
-		Version:              fmt.Sprintf("%d", bom.Version),
-		CryptoStats:          stats.statsJSON,
-		CryptoStatsVersion:   CryptoStatsVersion,
-		CryptoStatsTruncated: stats.truncated,
-	}
-
 	var modifiedBuf bytes.Buffer
 	encoder := cdx.NewBOMEncoder(&modifiedBuf, cdx.BOMFileFormatJSON)
 	if err := encoder.Encode(&bom); err != nil {
@@ -200,56 +195,44 @@ func (s Service) uploadCaseSNInvalid(ctx context.Context, bom cdx.BOM, orig byte
 		return BOMCreated{}, err
 	}
 
-	if err := s.store.Upload(ctx, uploadKey(bom.SerialNumber, bom.Version), meta, modifiedBuf.Bytes()); err != nil {
-		return BOMCreated{}, err
-	}
-	slog.DebugContext(ctx, "Stored modified version.")
-
-	return BOMCreated{
-		SerialNumber: bom.SerialNumber,
-		Version:      bom.Version,
-	}, nil
+	return s.storeNumberedBOM(ctx, bom, modifiedBuf.Bytes(), stats)
 }
 
-func (s Service) uploadCaseSNValidVersionInvalid(ctx context.Context, bom cdx.BOM, stats cryptoStatsMeta) (BOMCreated, error) {
-	slog.DebugContext(ctx, "BOM has only serial number specified - fetching the latest version")
-	versions, hasOriginal, err := s.store.GetObjectVersions(ctx, bom.SerialNumber)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		bom.Version = 1
-		slog.DebugContext(ctx, "First BOM with this SN, assigning Version '1'.")
-	case err != nil:
-		return BOMCreated{}, err
-	default:
-		bom.Version = versions[len(versions)-1] + 1
-		slog.DebugContext(ctx, "New version assigned to BOM.",
-			slog.Int("new-version", bom.Version),
-			slog.Any("all-versions", versions),
-			slog.Bool("has-original", hasOriginal),
-		)
-	}
+const maxVersionUploadAttempts = 4
 
-	meta := store.Metadata{
-		Version:              fmt.Sprintf("%d", bom.Version),
-		CryptoStats:          stats.statsJSON,
-		CryptoStatsVersion:   CryptoStatsVersion,
-		CryptoStatsTruncated: stats.truncated,
+func (s Service) uploadCaseSNValidVersionInvalid(ctx context.Context, bom cdx.BOM, stats cryptoStatsMeta) (BOMCreated, error) {
+	var result BOMCreated
+	var err error
+	for range maxVersionUploadAttempts {
+		result, err = s.uploadNextNumberedBOM(ctx, bom, stats)
+		if !errors.Is(err, ErrAlreadyExists) {
+			return result, err
+		}
 	}
+	return result, err
+}
+
+func (s Service) uploadNextNumberedBOM(ctx context.Context, bom cdx.BOM, stats cryptoStatsMeta) (BOMCreated, error) {
+	versions, hasOriginal, err := s.store.GetObjectVersions(ctx, bom.SerialNumber)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return BOMCreated{}, err
+	}
+	bom.Version = 1
+	switch {
+	case len(versions) > 0:
+		bom.Version = versions[len(versions)-1] + 1
+	case hasOriginal:
+		// A generated upload may still be writing version 1 after its original copy.
+		bom.Version = 2
+	}
+	slog.DebugContext(ctx, "Assigned BOM version.", slog.Int("version", bom.Version))
 
 	var modifiedBuf bytes.Buffer
 	encoder := cdx.NewBOMEncoder(&modifiedBuf, cdx.BOMFileFormatJSON)
-	if err = encoder.Encode(&bom); err != nil {
+	if err := encoder.Encode(&bom); err != nil {
 		return BOMCreated{}, err
 	}
-
-	if err := s.store.Upload(ctx, uploadKey(bom.SerialNumber, bom.Version), meta, modifiedBuf.Bytes()); err != nil {
-		return BOMCreated{}, err
-	}
-	slog.DebugContext(ctx, "Stored modified BOM.")
-	return BOMCreated{
-		SerialNumber: bom.SerialNumber,
-		Version:      bom.Version,
-	}, nil
+	return s.storeNumberedBOM(ctx, bom, modifiedBuf.Bytes(), stats)
 }
 
 func (s Service) uploadCaseSNValidVersionValid(ctx context.Context, bom cdx.BOM, orig bytes.Buffer, stats cryptoStatsMeta) (BOMCreated, error) {
@@ -266,22 +249,39 @@ func (s Service) uploadCaseSNValidVersionValid(ctx context.Context, bom cdx.BOM,
 		}, ErrAlreadyExists
 	}
 
+	return s.storeNumberedBOM(ctx, bom, orig.Bytes(), stats)
+}
+
+func (s Service) storeNumberedBOM(ctx context.Context, bom cdx.BOM, contents []byte, stats cryptoStatsMeta) (BOMCreated, error) {
+	key := uploadKey(bom.SerialNumber, bom.Version)
 	meta := store.Metadata{
 		Version:              fmt.Sprintf("%d", bom.Version),
 		CryptoStats:          stats.statsJSON,
 		CryptoStatsVersion:   CryptoStatsVersion,
 		CryptoStatsTruncated: stats.truncated,
 	}
-
-	if err := s.store.Upload(ctx, uploadKey(bom.SerialNumber, bom.Version), meta, orig.Bytes()); err != nil {
+	result := BOMCreated{SerialNumber: bom.SerialNumber, Version: bom.Version}
+	receipt, err := s.store.Upload(ctx, key, meta, contents)
+	if errors.Is(err, store.ErrAlreadyExists) {
+		return result, ErrAlreadyExists
+	}
+	if err != nil {
 		return BOMCreated{}, err
 	}
-	slog.DebugContext(ctx, "Stored original BOM")
-
-	return BOMCreated{
-		SerialNumber: bom.SerialNumber,
-		Version:      bom.Version,
-	}, nil
+	if s.notifyUpload != nil {
+		s.notifyUpload(webhook.Event{
+			SerialNumber:      bom.SerialNumber,
+			Version:           bom.Version,
+			CreatedAt:         time.Now(),
+			CryptoStats:       json.RawMessage(stats.statsJSON),
+			S3Key:             key,
+			ExpectedETag:      receipt.ETag,
+			ExpectedVersionID: receipt.VersionID,
+			MaxDocumentBytes:  int64(len(contents)),
+		})
+	}
+	slog.DebugContext(ctx, "Stored numbered BOM.")
+	return result, nil
 }
 
 // uploadInputChecks returns error in case BOM fails any of the input checks,

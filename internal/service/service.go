@@ -16,6 +16,7 @@ import (
 
 	"github.com/OmniTrustILM/cbom-repository/internal/log"
 	"github.com/OmniTrustILM/cbom-repository/internal/store"
+	"github.com/OmniTrustILM/cbom-repository/internal/webhook"
 
 	"github.com/google/uuid"
 	jss "github.com/kaptinlin/jsonschema"
@@ -121,9 +122,10 @@ type Config struct {
 }
 
 type Service struct {
-	config      Config
-	store       store.Store
-	jsonSchemas map[string]*jss.Schema
+	config       Config
+	store        store.Store
+	jsonSchemas  map[string]*jss.Schema
+	notifyUpload func(webhook.Event)
 }
 
 // New creates and initializes a new Service instance with the provided store.
