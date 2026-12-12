@@ -162,13 +162,25 @@ func (bucket migrationBucket) checkProfile(ctx context.Context) error {
 	if versioning.Status != "" || versioning.MFADelete != "" {
 		return errors.New("migration requires an unversioned bucket")
 	}
-	_, err = bucket.client.GetBucketEncryption(ctx, &s3.GetBucketEncryptionInput{Bucket: bucket.name})
-	if !apiCode(err, "ServerSideEncryptionConfigurationNotFoundError") {
+	encryption, err := bucket.client.GetBucketEncryption(ctx, &s3.GetBucketEncryptionInput{Bucket: bucket.name})
+	switch {
+	case err == nil && (encryption == nil || encryption.ServerSideEncryptionConfiguration == nil ||
+		len(encryption.ServerSideEncryptionConfiguration.Rules) == 0):
+		return migrationError(ctx, "cannot inspect bucket default encryption: empty configuration response")
+	case err == nil:
 		return migrationError(ctx, "migration requires a bucket without default encryption")
+	case !apiCode(err, "ServerSideEncryptionConfigurationNotFoundError"):
+		return migrationError(ctx, "cannot inspect bucket default encryption")
 	}
-	_, err = bucket.client.GetObjectLockConfiguration(ctx, &s3.GetObjectLockConfigurationInput{Bucket: bucket.name})
-	if !apiCode(err, "ObjectLockConfigurationNotFoundError") {
+	lock, err := bucket.client.GetObjectLockConfiguration(ctx, &s3.GetObjectLockConfigurationInput{Bucket: bucket.name})
+	switch {
+	case err == nil && (lock == nil || lock.ObjectLockConfiguration == nil ||
+		(lock.ObjectLockConfiguration.ObjectLockEnabled == "" && lock.ObjectLockConfiguration.Rule == nil)):
+		return migrationError(ctx, "cannot inspect bucket Object Lock: empty configuration response")
+	case err == nil:
 		return migrationError(ctx, "migration requires a bucket without Object Lock")
+	case !apiCode(err, "ObjectLockConfigurationNotFoundError"):
+		return migrationError(ctx, "cannot inspect bucket Object Lock")
 	}
 	return nil
 }
