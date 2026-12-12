@@ -6,6 +6,8 @@ Follow the [Quickstart](docs/site/quickstart.md) to run CBOM Repository from sou
 
 Start RustFS and create the disposable bucket from the repository root.
 
+If the previous Compose `minio-s3` container is still using ports 9000 or 9001, stop it with `docker stop minio-s3` or choose unused RustFS host ports before starting Compose.
+
 ```bash
 make docker-compose-up
 ```
