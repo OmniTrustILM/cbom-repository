@@ -16,7 +16,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: rustfs
-          image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+          image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
           env:
             - name: RUSTFS_ACCESS_KEY
               valueFrom:
@@ -72,7 +72,7 @@ spec:
       restartPolicy: Never
       containers:
         - name: create-cbom-bucket
-          image: amazon/aws-cli:2.43.7@sha256:7c55c4b0a46756763006bc78766dcbcbb30f1642f26a5ec73b31af255bff12bd
+          image: amazon/aws-cli:2.44.7@sha256:fb403a66a6ff9d8b166a20c18e6904b04aa25fcf8f27ce748752dcffece394f7
           command: ["/bin/sh", "/scripts/init-s3-bucket.sh"]
           resources:
             requests:
