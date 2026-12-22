@@ -1,8 +1,8 @@
 name: Check PR
 on:
+  # No path filter: the ruleset on main requires Check and the Sonar analysis that
+  # follows it, and a skipped workflow leaves both pending.
   pull_request:
-    paths-ignore:
-      - 'deploy/charts/**'
     branches: [main]
 
 concurrency:
