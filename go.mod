@@ -12,7 +12,7 @@ require (
 	github.com/aws/smithy-go v1.32.0
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/mux v1.8.1
-	github.com/kaptinlin/jsonschema v0.9.14
+	github.com/kaptinlin/jsonschema v0.9.15
 	github.com/kelseyhightower/envconfig v1.4.0
 	github.com/kodeart/go-problem/v2 v2.0.3
 	github.com/stretchr/testify v1.12.1
