@@ -5,8 +5,7 @@ on:
       - 'deploy/charts/**'
     branches: [main]
   push:
-    paths-ignore:
-      - 'deploy/charts/**'
+    # No path filter: Sonar analyses only the newest commit of main, so each push needs a run.
     branches: [main]
 
 concurrency:
