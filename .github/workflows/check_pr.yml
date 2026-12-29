@@ -4,6 +4,10 @@ on:
     paths-ignore:
       - 'deploy/charts/**'
     branches: [main]
+  push:
+    paths-ignore:
+      - 'deploy/charts/**'
+    branches: [main]
 
 concurrency:
   group: pr-${{ github.event.pull_request.number || github.ref }}-build-pr
@@ -14,13 +18,13 @@ permissions:
 
 jobs:
   check:
-    if: github.event_name != 'push'
     name: Check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0  # Shallow clones should be disabled for a better relevancy of analysis
+          # Sonar scans this commit, so the coverage and lint reports must come from it too.
+          ref: ${{ github.event.pull_request.head.sha }}
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -38,48 +42,9 @@ jobs:
       - name: Run tests
         run: go test -race -vet=off -coverpkg=./... -coverprofile=coverage.out ./...
 
-      # Package up PR context for downstream workflow_run.
-      # User-controlled values (branch/repo names) are passed via env vars and
-      # serialized with `jq --arg` so they are treated as data, never injected
-      # into the shell or the generated JSON.
-      - name: Prepare PR context artifact
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          jq -n \
-            --arg pr_number "$PR_NUMBER" \
-            --arg head_sha "$HEAD_SHA" \
-            --arg head_repo "$HEAD_REPO" \
-            --arg head_branch "$HEAD_BRANCH" \
-            --arg base_ref "$BASE_REF" \
-            --arg run_id "$RUN_ID" \
-            '{pr_number: $pr_number, head_sha: $head_sha, head_repo: $head_repo, head_branch: $head_branch, base_ref: $base_ref, run_id: $run_id}' \
-            > pr-context.json
-          cat pr-context.json
-
-      - name: Upload PR context
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Hand over the analysis inputs
+        uses: OmniTrustILM/.github/.github/actions/sonar-inputs@main
         with:
-          name: pr-context
-          path: pr-context.json
-          retention-days: 1
-          if-no-files-found: error
-
-      - name: Upload coverage report
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage-report
-          path: coverage.out
-          if-no-files-found: error
-
-      - name: Upload golangci-lint report
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: golangci-lint-report
-          path: golangci-lint-report.xml
-          if-no-files-found: error
+          paths: |
+            coverage.out
+            golangci-lint-report.xml
