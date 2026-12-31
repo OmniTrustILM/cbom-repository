@@ -54,6 +54,8 @@ github.com/kaptinlin/jsonpointer v0.4.28 h1:PyxOfdml9PGpxQz+JnNLGsyzQ+Rnm+OVNTGc
 github.com/kaptinlin/jsonpointer v0.4.28/go.mod h1:JzeIDw1+60bryzOFea9P3zjKg8pfJHd+UIA/zfZ70x8=
 github.com/kaptinlin/jsonschema v0.9.14 h1:PaVwv1wcje07fgduavtPQJV7cegVPDsPrsPkX8//K1w=
 github.com/kaptinlin/jsonschema v0.9.14/go.mod h1:BEqT4qBVDkOxywa+azGH5W15130PtRKAVpyGoNoPx3s=
+github.com/kaptinlin/jsonschema v0.9.15 h1:aZU/D2c2UvpDMngWFBaV7uDiQjQLNUzxVS68+ZSFR0s=
+github.com/kaptinlin/jsonschema v0.9.15/go.mod h1:tk6hAtHqk6YRcs/ieYcnsSkgOhL56pxRDsBS6DH8K/U=
 github.com/kelseyhightower/envconfig v1.4.0 h1:Im6hONhd3pLkfDFsbRgu68RDNkGF1r3dvMUtDTo2cv8=
 github.com/kelseyhightower/envconfig v1.4.0/go.mod h1:cccZRl6mQpaq41TPp5QxidR+Sa3axMbJDNb//FQX6Gg=
 github.com/kodeart/go-problem/v2 v2.0.3 h1:9J6nYiLmOS629IbnPjx2s4eD5UKbZgkWTrdOqXEkz4w=
